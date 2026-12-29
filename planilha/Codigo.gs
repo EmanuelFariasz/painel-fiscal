@@ -58,7 +58,7 @@ function leitura(docs) {
   const tot = x => (x.valor || 0) + (x.outros || 0), dia = s => String(s || '').split('-').reverse().join('/'), tx = s => { const v = String(s == null ? '' : s); return /^[=+\-@]/.test(v) ? "'" + v : v; }, T = { pix: 'PIX MEI → PF', cartao: 'Gasto pessoal no MEI', outro: 'Outro' };
   poe('Resumo', ['Ano', 'Faturado', 'Limite MEI', '% do limite', 'Retirado', 'Lucro isento (até)', 'Despesas MEI', 'DAS no ano'], Object.keys(anos).sort().map(y => {
     const P = anos[y].params || {}, f = m.filter(x => x._id.indexOf(y) === 0).reduce((s, x) => s + tot(x), 0), so = l => l.filter(x => String(x.data).indexOf(y) === 0).reduce((s, x) => s + (x.valor || 0), 0);
-    return [+y, f, P.limite || 0, P.limite ? f / P.limite : 0, so(r), f * (P.isencao || 0), so(g), (P.das || 0) * 12];
+    return [+y, f, P.limite || 0, P.limite ? f / P.limite : 0, so(r), f * (P.isencao || 0), so(g), (P.das || 0) * 12 - (P.dasIni ? P.dasIni.ate * (P.das - P.dasIni.valor) : 0)];
   }), { 2: 'R$ #,##0.00', 3: 'R$ #,##0.00', 4: '0.0%', 5: 'R$ #,##0.00', 6: 'R$ #,##0.00', 7: 'R$ #,##0.00', 8: 'R$ #,##0.00' });
   poe('Faturamento', ['Mês', 'Recebido', 'Outras receitas', 'Total', 'PTAX', 'NF emitida', 'Nº da NF', 'DAS pago', 'Observação'], m.map(x => [x._id.slice(5) + '/' + x._id.slice(0, 4), x.valor || 0, x.outros || 0, tot(x), x.ptax || '', x.nf === 'sim' ? 'Sim' : 'Não', tx(x.nfNum), feito['das-' + x._id.slice(0, 4) + '-' + (+x._id.slice(5))] ? 'Sim' : 'Não', tx(x.obs)]), { 1: '@', 2: 'R$ #,##0.00', 3: 'R$ #,##0.00', 4: 'R$ #,##0.00', 5: '0.0000' });
   poe('Retiradas', ['Data', 'Valor', 'Tipo'], r.map(x => [dia(x.data), x.valor || 0, T[x.tipo] || tx(x.tipo)]), { 1: '@', 2: 'R$ #,##0.00' });

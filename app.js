@@ -17,7 +17,8 @@ function tabelaOficial2026() {
 function reducaoOficial() { return { ateIsento: 60000, maxRed: 2694.15, a: 8429.73, b: 0.095575, fim: 88200 }; }
 
 // 5% de R$ 1.743 (Decreto 13.219/2026) + R$ 5 de ISS + R$ 1 de CBS/IBS (LC 214/2025)
-const DAS_2027 = 93.15, DAS_2027_STATUS = 'oficial (mínimo de R$ 1.743 + CBS/IBS)';
+// O R$ 1 de CBS/IBS só é cobrado a partir de março de 2027: janeiro e fevereiro ficam em R$ 92,15.
+const DAS_2027 = 93.15, DAS_2027_STATUS = 'oficial · R$ 92,15 em jan e fev', DAS_2027_INI = { ate: 2, valor: 92.15 };
 // Valores que a versão antiga usava por padrão; só eles são trocados ao restaurar um backup.
 function atualizarRegras(s) {
   const a = s.params['2027'], b = s.params['2028'], d = defaultParams(), mud = [];
@@ -29,7 +30,7 @@ function atualizarRegras(s) {
 function defaultParams() {
   return {
     '2026': { limite: 81000, limiteStatus: 'oficial (LC 123/2006)', das: 86.05, dasStatus: 'oficial', excesso: 0.0461, isencao: 0.32, simplPct: 0.20, simplCap: 17640, tabela: tabelaOficial2026(), red: reducaoOficial(), irpfStatus: 'Tabela oficial do exercício 2027' },
-    '2027': { limite: 110000, limiteStatus: 'LC 238/2026', das: DAS_2027, dasStatus: DAS_2027_STATUS, excesso: 0.0461, isencao: 0.32, simplPct: 0.20, simplCap: 17640, tabela: tabelaOficial2026(), red: reducaoOficial(), irpfStatus: 'Projeção: tabela do ano anterior' },
+    '2027': { limite: 110000, limiteStatus: 'LC 238/2026', das: DAS_2027, dasStatus: DAS_2027_STATUS, dasIni: DAS_2027_INI, excesso: 0.0461, isencao: 0.32, simplPct: 0.20, simplCap: 17640, tabela: tabelaOficial2026(), red: reducaoOficial(), irpfStatus: 'Projeção: tabela do ano anterior' },
     '2028': { limite: 140000, limiteStatus: 'LC 238/2026 (condicionado ao orçamento)', das: 98.00, dasStatus: 'projeção (com R$ 1 de CBS/IBS)', excesso: 0.0461, isencao: 0.32, simplPct: 0.20, simplCap: 17640, tabela: tabelaOficial2026(), red: reducaoOficial(), irpfStatus: 'Projeção: tabela do ano anterior' }
   };
 }
@@ -223,12 +224,15 @@ function calcIRPF(y, receita, dist, outros, ded) {
 }
 // DAS e despesas do negócio pagos pelo MEI não são retirada
 function despesasAno(y) { return state.despesas.filter(d => (d.data || '').startsWith(y)).reduce((s, d) => s + (d.valor || 0), 0); }
-function custosFuturos(y) { return (P(y).das + (A(y).irpf.desp || 0)) * (12 - ultimoMes(y)); }
+function custosFuturos(y) { return dasSoma(y, ultimoMes(y) + 1, 12) + (A(y).irpf.desp || 0) * (12 - ultimoMes(y)); }
+function dasMes(y, m) { const p = P(y), i = p.dasIni; return i && m <= i.ate ? i.valor : p.das; }
+function dasSoma(y, de, ate) { let t = 0; for (let m = de; m <= ate; m++) t += dasMes(y, m); return Math.round(t * 100) / 100; }
+function dasAno(y) { return dasSoma(y, 1, 12); }
 function distAno(y) {
   const a = A(y), proj = projecao(y);
   if (a.irpf.modo === 'manual') return a.irpf.manual || 0;
   if (a.irpf.modo === 'retiradas') return retiradasTotal(y) + Math.max(0, proj - acumulado(y) - custosFuturos(y));
-  return Math.max(0, proj - P(y).das * ultimoMes(y) - despesasAno(y) - custosFuturos(y));
+  return Math.max(0, proj - dasSoma(y, 1, ultimoMes(y)) - despesasAno(y) - custosFuturos(y));
 }
 function irpfAno(y) { const a = A(y); return calcIRPF(y, projecao(y), distAno(y), a.irpf.outros, a.irpf.ded); }
 
@@ -237,7 +241,7 @@ function prazosAno(y) {
   const n = +y, p = P(y), lista = [];
   for (let m = 1; m <= 12; m++) {
     lista.push({ id: 'nf-' + y + '-' + m, nome: 'Emitir NF de ' + NOMES[m - 1] + '/' + y, desc: 'Emissor Nacional · ' + (A(y).meses[pad(m)] ? fmt(totalMes(y, pad(m))) : 'valor do mês'), data: new Date(n, m, 5) });
-    lista.push({ id: 'das-' + y + '-' + m, nome: 'DAS MEI ' + NOMES[m - 1] + '/' + y, desc: fmt(p.das) + (String(p.dasStatus).startsWith('oficial') ? '' : ' (projeção)'), data: new Date(n, m, 20) });
+    lista.push({ id: 'das-' + y + '-' + m, nome: 'DAS MEI ' + NOMES[m - 1] + '/' + y, desc: fmt(dasMes(y, m)) + (String(p.dasStatus).startsWith('oficial') ? '' : ' (projeção)'), data: new Date(n, m, 20) });
   }
   lista.push({ id: 'dasn-' + (n + 1), nome: 'DASN-SIMEI ' + (n + 1), desc: 'Declarar receita de ' + y + ': ' + fmt(acumulado(y)), data: new Date(n + 1, 4, 31) });
   lista.push({ id: 'dirpf-abertura-' + (n + 1), nome: 'DIRPF ' + (n + 1) + ' — abertura (estimada)', desc: 'Baixar pré-preenchida e informes', data: new Date(n + 1, 2, 15) });
@@ -264,7 +268,7 @@ function renderHeader() {
   const y = Y(), p = P(y);
   const msg = {
     '2026': 'Ano-calendário 2026 · teto MEI de R$ 81.000 (o teto de R$ 110 mil só vale a partir de 01/01/2027) · IRPF 2027 calculado com a tabela oficial e a redução da Lei 15.270/2025.',
-    '2027': 'Ano-calendário 2027 · teto MEI de R$ 110.000 (LC 238/2026) · DAS de ' + fmt(p.das) + ' pelo salário mínimo de R$ 1.743 + CBS/IBS · IRPF 2028 projetado com a tabela vigente.',
+    '2027': 'Ano-calendário 2027 · teto MEI de R$ 110.000 (LC 238/2026) · DAS de ' + fmt(dasMes('2027', 1)) + ' em jan e fev e ' + fmt(p.das) + ' de março em diante · IRPF 2028 projetado com a tabela vigente.',
     '2028': 'Ano-calendário 2028 · teto MEI de R$ 140.000 (LC 238/2026, condicionado à lei orçamentária) · valores de DAS e IRPF são projeções.'
   };
   $('yearNotice').textContent = msg[y];
@@ -292,9 +296,9 @@ function renderOverview() {
   const isMax = proj * p.isencao, rt = retiradasTotal(y);
   $('kIsento').textContent = fmt0(Math.max(0, isMax - rt));
   $('kIsentoHint').textContent = rt > 0 ? 'de ' + fmt0(isMax) + ' no ano · já retirou ' + fmt0(rt) : 'de ' + fmt0(isMax) + ' no ano (registre retiradas)';
-  const custo = p.das * 12 + (z.impExc || 0) + ir.final;
+  const custo = dasAno(y) + (z.impExc || 0) + ir.final;
   $('kCusto').textContent = fmt0(custo);
-  $('kCustoHint').textContent = 'DAS ' + fmt0(p.das * 12) + (z.impExc ? ' + excesso ' + fmt0(z.impExc) : '') + ' + IRPF ' + fmt0(ir.final) + ' · ' + pct(proj ? custo / proj : 0) + ' da receita';
+  $('kCustoHint').textContent = 'DAS ' + fmt0(dasAno(y)) + (z.impExc ? ' + excesso ' + fmt0(z.impExc) : '') + ' + IRPF ' + fmt0(ir.final) + ' · ' + pct(proj ? custo / proj : 0) + ' da receita';
 
   const max = L * 1.2;
   $('pLimiteTxt').textContent = fmt0(L) + ' · tolerância até ' + fmt0(max);
@@ -493,10 +497,10 @@ function onIRPFInput() {
 // ---------- render: simulador ----------
 function simular(y, salMes, pctRet, cont, simp) {
   const rec = salMes * 12, z = zona(y, rec), p = P(y);
-  const ir = calcIRPF(y, rec, Math.max(0, rec - p.das * 12) * pctRet, 0, 0);
-  const mei = z.id === 'retro' ? null : p.das * 12 + z.impExc + ir.final;
+  const ir = calcIRPF(y, rec, Math.max(0, rec - dasAno(y)) * pctRet, 0, 0);
+  const mei = z.id === 'retro' ? null : dasAno(y) + z.impExc + ir.final;
   const me = rec * simp + cont * 12;
-  return { rec, z, ir, mei, me, das: p.das * 12 };
+  return { rec, z, ir, mei, me, das: dasAno(y) };
 }
 function renderSimulador() {
   if (!$('sAno').options.length) $('sAno').innerHTML = ANOS.map(y => '<option>' + y + '</option>').join('');

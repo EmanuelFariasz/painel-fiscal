@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Painel Fiscal</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fiscal">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#fafafa">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="carregando">
+<div class="container">
+  <div class="header">
+    <div>
+      <h1 id="titulo">Painel Fiscal</h1>
+      <div class="meta" id="sub">MEI · Pessoa Física</div>
+    </div>
+    <div class="header-actions">
+      <div class="yearswitch" id="yearSwitch"></div>
+      <div class="ptax-badge">USD/BRL <input type="number" step="0.0001" id="ptaxInput" title="Cotação padrão usada quando o mês não tem PTAX própria"></div>
+    </div>
+  </div>
+
+  <div class="backup-panel">
+    <div class="sync" id="syncStatus" role="status">Abrindo seus dados…</div>
+    <button class="btn btn-sm" data-c="sincronizar">Sincronizar</button>
+  </div>
+
+  <div class="year-notice" id="yearNotice"></div>
+
+  <div class="tabs" id="tabs">
+    <div class="tab active" data-tab="overview">Visão geral</div>
+    <div class="tab" data-tab="faturamento">Faturamento & NFs</div>
+    <div class="tab" data-tab="retiradas">Retiradas</div>
+    <div class="tab" data-tab="irpf">IRPF</div>
+    <div class="tab" data-tab="simulador">Simulador salarial</div>
+    <div class="tab" data-tab="despesas">Despesas MEI</div>
+    <div class="tab" data-tab="prazos">Prazos</div>
+    <div class="tab" data-tab="declaracoes">Para declarar</div>
+    <div class="tab" data-tab="regras">Regras & fontes</div>
+  </div>
+
+  <!-- VISÃO GERAL -->
+  <div class="tab-content active" id="tab-overview">
+    <div id="overviewAlerts"></div>
+    <div class="grid grid-4">
+      <div class="card"><div class="card-title">Faturamento acumulado</div><div class="card-value" id="kAcum">–</div><div class="card-hint" id="kAcumHint">–</div></div>
+      <div class="card"><div class="card-title">Projeção do ano</div><div class="card-value" id="kProj">–</div><div class="card-hint" id="kProjHint">–</div></div>
+      <div class="card"><div class="card-title" id="kIrpfTitle">IRPF projetado</div><div class="card-value" id="kIrpf">–</div><div class="card-hint" id="kIrpfHint">–</div></div>
+      <div class="card"><div class="card-title">Próximo prazo</div><div class="card-value sm" id="kPrazo">–</div><div class="card-hint" id="kPrazoHint">–</div></div>
+    </div>
+    <div class="grid grid-3 mt-16">
+      <div class="card soft"><div class="card-title">Ainda cabe no limite</div><div class="card-value sm" id="kRestante">–</div><div class="card-hint" id="kRestanteHint">–</div></div>
+      <div class="card soft"><div class="card-title">Isento disponível (32%)</div><div class="card-value sm" id="kIsento">–</div><div class="card-hint" id="kIsentoHint">–</div></div>
+      <div class="card soft"><div class="card-title">Custo fiscal do ano</div><div class="card-value sm" id="kCusto">–</div><div class="card-hint" id="kCustoHint">–</div></div>
+    </div>
+
+    <div class="progress-container">
+      <div class="progress-header"><span><b>Limite MEI</b> <span class="muted" id="pLimiteTxt"></span></span><span id="pPct"></span></div>
+      <div class="progress-bar" id="pBar">
+        <div class="progress-fill" id="pFill" style="width:0%"></div>
+        <div class="progress-mark" id="pMarkLim"></div>
+        <div class="progress-mark proj" id="pMarkProj"></div>
+      </div>
+      <div class="progress-legend">
+        <span><span class="dot" style="background:#1a1a1a"></span>acumulado</span>
+        <span><span class="dot" style="background:#888"></span>projeção</span>
+        <span><span class="dot" style="background:#10B981"></span>limite</span>
+        <span>fim da barra = limite + 20% (tolerância)</span>
+      </div>
+    </div>
+
+    <div class="chart-container">
+      <h3 id="chartTitle">Faturamento mensal</h3>
+      <div style="position:relative;height:280px;width:100%;"><canvas id="chart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- FATURAMENTO -->
+  <div class="tab-content" id="tab-faturamento">
+    <div class="section-header">
+      <div class="section-title">Lançar / editar mês</div>
+      <div class="small muted">Valor = o que caiu na conta MEI no mês. O painel calcula o valor em USD para a NF.</div>
+    </div>
+    <div class="card">
+      <div class="form-row">
+        <div><label>Mês</label><select id="fMes"></select></div>
+        <div><label>Valor recebido</label>
+          <div class="input-group"><select id="fMoeda"><option value="BRL">BRL</option><option value="USD">USD</option></select><input type="number" step="0.01" id="fValor" placeholder="0,00"></div></div>
+        <div><label>PTAX da competência</label><input type="number" step="0.0001" id="fPtax" placeholder="usa a padrão"></div>
+        <div><label>Outras receitas MEI (R$)</label><input type="number" step="0.01" id="fOutros" placeholder="0,00"></div>
+        <div><label>NF emitida?</label><select id="fNf"><option value="nao">Ainda não</option><option value="sim">Sim</option></select></div>
+        <div><label>Nº da NF</label><input type="text" id="fNfNum" placeholder="opcional"></div>
+      </div>
+      <div class="form-row">
+        <div style="grid-column: span 2;"><label>Observação</label><input type="text" id="fObs" placeholder="ex: salário de abril caiu em abril + adiantamento de maio"></div>
+        <div><label>&nbsp;</label><div class="small muted" id="fPreview">–</div></div>
+        <div><label>&nbsp;</label><button class="btn btn-primary" style="width:100%" data-c="salvarMes">Salvar mês</button></div>
+      </div>
+    </div>
+
+    <div class="section-header">
+      <div class="section-title" id="fatTitle">Meses</div>
+      <div style="display:flex;align-items:center;gap:8px;" class="small">
+        <span class="muted">Receita mensal esperada p/ projetar meses futuros:</span>
+        <input type="number" step="100" id="fEsperada" style="width:120px" placeholder="média">
+      </div>
+    </div>
+    <div id="fatTable" class="fat"></div>
+  </div>
+
+  <!-- RETIRADAS -->
+  <div class="tab-content" id="tab-retiradas">
+    <div class="grid grid-4">
+      <div class="card"><div class="card-title">Retirado no ano</div><div class="card-value sm" id="rTotal">–</div><div class="card-hint" id="rTotalHint">–</div></div>
+      <div class="card"><div class="card-title">Isento até agora</div><div class="card-value sm" id="rIsento">–</div><div class="card-hint">32% do faturado até hoje</div></div>
+      <div class="card"><div class="card-title">Saldo isento livre</div><div class="card-value sm" id="rLivre">–</div><div class="card-hint" id="rLivreHint">–</div></div>
+      <div class="card"><div class="card-title">Já tributável</div><div class="card-value sm" id="rTrib">–</div><div class="card-hint">Retirado acima dos 32%</div></div>
+    </div>
+    <div class="alert alert-info mt-16"><strong>O que conta como retirada</strong>Todo dinheiro do MEI usado na sua vida pessoal: PIX da conta MEI para a PF e gastos pessoais pagos com cartão/conta do MEI. Despesas do negócio com NF em nome do CNPJ ficam na aba Despesas MEI.</div>
+    <div class="section-header"><div class="section-title">Registrar retirada</div></div>
+    <div class="card">
+      <div class="form-row">
+        <div><label>Data</label><input type="date" id="rData"></div>
+        <div><label>Valor (R$)</label><input type="number" step="0.01" id="rValor"></div>
+        <div><label>Tipo</label><select id="rTipo"><option value="pix">PIX MEI → PF</option><option value="cartao">Gasto pessoal no cartão/conta MEI</option><option value="outro">Outro</option></select></div>
+        <div><label>&nbsp;</label><button class="btn btn-primary" style="width:100%" data-c="salvarRetirada">Adicionar</button></div>
+      </div>
+    </div>
+    <div class="section-header"><div class="section-title">Por mês</div></div>
+    <div id="retTable"></div>
+  </div>
+
+  <!-- IRPF -->
+  <div class="tab-content" id="tab-irpf">
+    <div class="section-header"><div class="section-title" id="irpfTitle">Projeção do IRPF</div><span class="tag" id="irpfStatus"></span></div>
+    <div class="card">
+      <div class="form-row">
+        <div><label>Quanto vou retirar do MEI no ano</label>
+          <select id="iModo">
+            <option value="auto">Tudo o que faturar, menos DAS e despesas</option>
+            <option value="retiradas">Retiradas registradas + tudo daqui pra frente</option>
+            <option value="manual">Valor que eu definir</option>
+          </select></div>
+        <div id="iManualWrap"><label>Valor total retirado no ano</label><input type="number" step="100" id="iManual"></div>
+        <div><label>Outros rendimentos tributáveis PF</label><input type="number" step="100" id="iOutros" placeholder="0"></div>
+        <div><label>Deduções (modelo completo)</label><input type="number" step="100" id="iDed" placeholder="plano de saúde etc."></div>
+        <div><label>Despesas MEI por mês (previsão)</label><input type="number" step="10" id="iDesp" placeholder="assinaturas etc."></div>
+      </div>
+    </div>
+    <div class="grid grid-4 mt-16">
+      <div class="card soft"><div class="card-title">Retirada considerada</div><div class="card-value sm" id="iDist">–</div><div class="card-hint" id="iDistHint">–</div></div>
+      <div class="card soft"><div class="card-title">Lucro isento</div><div class="card-value sm" id="iIsento">–</div><div class="card-hint" id="iIsentoHint">–</div></div>
+      <div class="card soft"><div class="card-title">Rendimento tributável</div><div class="card-value sm" id="iTrib">–</div><div class="card-hint" id="iTribHint">–</div></div>
+      <div class="card"><div class="card-title">Imposto final</div><div class="card-value sm" id="iFinal">–</div><div class="card-hint" id="iFinalHint">–</div></div>
+    </div>
+    <div class="section-header"><div class="section-title">Simplificado × Completo</div></div>
+    <div class="scroll"><table>
+      <thead><tr><th></th><th class="num">Simplificado</th><th class="num">Completo</th></tr></thead>
+      <tbody id="iComp"></tbody>
+    </table></div>
+    <div class="section-header"><div class="section-title">Tabela progressiva aplicada (modelo recomendado)</div></div>
+    <div class="scroll"><table>
+      <thead><tr><th>Faixa</th><th class="num">Até</th><th class="num">Base na faixa</th><th class="num">Alíquota</th><th class="num">Imposto</th></tr></thead>
+      <tbody id="iFaixas"></tbody>
+    </table></div>
+    <div class="alert alert-info mt-16"><strong>Como o cálculo funciona</strong>MEI de serviços pode distribuir até 32% da receita bruta como lucro isento. O que você retira acima disso entra como rendimento tributável. O DAS e as despesas do negócio pagos pelo MEI não são retirada, então diminuem essa parte. Desde o ano-calendário 2026 vale a redução da Lei 15.270/2025: rendimentos tributáveis anuais até R$ 60.000 ficam sem imposto, e a redução diminui até zerar em R$ 88.200.</div>
+  </div>
+
+  <!-- SIMULADOR -->
+  <div class="tab-content" id="tab-simulador">
+    <div class="section-header"><div class="section-title">Quanto custa cada salário?</div><div class="small muted">Use para negociar promoção. Considera só o salário principal recebido no MEI.</div></div>
+    <div class="card">
+      <div class="form-row">
+        <div><label>Ano</label><select id="sAno"></select></div>
+        <div><label>Salário mensal (R$)</label><input type="number" step="100" id="sSal" value="9000"></div>
+        <div><label>% retirado do MEI</label><input type="number" step="5" id="sPct" value="100"></div>
+        <div><label>Contador se virar ME (R$/mês)</label><input type="number" step="50" id="sCont" value="300"></div>
+        <div><label>Simples Nacional (ME)</label><input type="number" step="0.1" id="sSimp" value="6"></div>
+      </div>
+    </div>
+    <div class="grid grid-3 mt-16">
+      <div class="card"><div class="card-title">Receita anual</div><div class="card-value sm" id="sRec">–</div><div class="card-hint" id="sZona">–</div></div>
+      <div class="card"><div class="card-title">Custo fiscal como MEI</div><div class="card-value sm" id="sMei">–</div><div class="card-hint" id="sMeiHint">–</div></div>
+      <div class="card"><div class="card-title">Custo estimado como ME</div><div class="card-value sm" id="sMe">–</div><div class="card-hint" id="sMeHint">–</div></div>
+    </div>
+    <div class="section-header"><div class="section-title">Comparativo por faixa de salário</div><div class="small muted" id="sTabHint"></div></div>
+    <div id="sTable"></div>
+    <div class="alert alert-info mt-16"><strong>Leitura</strong>Até o limite: MEI normal. Até 20% acima: continua MEI no ano, paga DAS complementar sobre o excesso e vira ME no ano seguinte. Acima de 20%: desenquadramento retroativo a 1º de janeiro. O custo como ME é uma estimativa (alíquota inicial do Simples + contador, com lucro distribuído isento via contabilidade) — confirme com um contador antes de decidir.</div>
+  </div>
+
+  <!-- DESPESAS -->
+  <div class="tab-content" id="tab-despesas">
+    <div class="section-header"><div class="section-title">Despesas com NF em nome do CNPJ</div><div class="small muted">Não reduzem o DAS. Pagas pelo MEI, não contam como retirada e diminuem a parte tributável.</div></div>
+    <div class="card">
+      <div class="form-row">
+        <div><label>Data</label><input type="date" id="dData"></div>
+        <div><label>Fornecedor</label><input type="text" id="dForn" placeholder="Anthropic, Canva..."></div>
+        <div><label>Categoria</label><select id="dCat"><option>Assinatura / SaaS</option><option>Ferramenta</option><option>Curso</option><option>Equipamento</option><option>Hospedagem / domínio</option><option>Outro</option></select></div>
+        <div><label>Valor</label><div class="input-group"><select id="dMoeda"><option value="BRL">BRL</option><option value="USD">USD</option></select><input type="number" step="0.01" id="dValor"></div></div>
+        <div><label>&nbsp;</label><button class="btn btn-primary" style="width:100%" data-c="salvarDespesa">Adicionar</button></div>
+      </div>
+    </div>
+    <div class="section-header"><div class="section-title">Registros do ano</div><div class="small muted" id="dTotal"></div></div>
+    <div id="despTable" class="desp"></div>
+  </div>
+
+  <!-- PRAZOS -->
+  <div class="tab-content" id="tab-prazos">
+    <div class="section-header"><div class="section-title" id="prazosTitle">Calendário fiscal</div>
+      <label class="small muted" style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pShowDone"> mostrar concluídos</label></div>
+    <div id="prazosLista"></div>
+  </div>
+
+  <!-- PARA DECLARAR -->
+  <div class="tab-content" id="tab-declaracoes">
+    <div class="grid grid-2">
+      <div class="card"><div class="section-title" id="decDasnTitle" style="margin-bottom:10px;">DASN-SIMEI</div><div id="decDasn"></div></div>
+      <div class="card"><div class="section-title" id="decIrpfTitle" style="margin-bottom:10px;">DIRPF</div><div id="decIrpf"></div></div>
+    </div>
+    <div class="alert alert-info mt-16" id="decNote"></div>
+  </div>
+
+  <!-- REGRAS -->
+  <div class="tab-content" id="tab-regras">
+    <div class="section-header"><div class="section-title">Parâmetros por ano</div><div class="small muted">Edite quando sair valor oficial novo.</div></div>
+    <div id="regrasTable"></div>
+    <div class="section-header"><div class="section-title">Tabela anual do IRPF usada</div></div>
+    <div id="regrasIrpf"></div>
+    <div class="section-header"><div class="section-title">Fontes</div></div>
+    <div class="card src">
+      • Limites MEI 2027 (R$ 110 mil) e 2028 (R$ 140 mil): Lei Complementar 238/2026, publicada em 21/10/2026. A ampliação depende de previsão orçamentária (art. 3º); o limite de 2027 está também na Resolução CGSN 198/2026. Em 2026 segue o teto de R$ 81 mil.<br>
+      • Tolerância de 20% e DAS complementar sobre excesso (alíquota 4,61% para quem só recolhe ISS): Manual da DASN-SIMEI (Receita Federal) e LC 123/2006.<br>
+      • Lucro isento de 32% para serviços: LC 123/2006, art. 14, §§ 1º e 2º, combinado com Lei 9.249/1995, art. 15.<br>
+      • Tabela anual do IRPF, desconto simplificado de R$ 17.640 e redução anual (até R$ 60 mil isento; redução decrescente até R$ 88.200): Receita Federal, Tabelas 2026 — exercício 2027, Lei 15.270/2025.<br>
+      • DAS 2027: R$ 93,15 = 5% do salário mínimo de R$ 1.743 (Decreto 13.219/2026) + R$ 5 de ISS + R$ 1 de CBS e IBS (LC 214/2025, Anexo VII da LC 123/2006, a partir de 01/2027). DAS 2028: projeção.<br>
+      <br><a href="https://www.gov.br/receitafederal/pt-br/assuntos/meu-imposto-de-renda/tabelas/2026" target="_blank" rel="noopener">Receita Federal — Tabelas 2026</a> ·
+      <a href="https://www12.senado.leg.br/noticias/materias/2026/10/21/nova-lei-amplia-limite-de-faturamento-do-mei-e-preve-perdao-de-dividas" target="_blank" rel="noopener">Senado — LC 238/2026</a> ·
+      <a href="https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp238.htm" target="_blank" rel="noopener">Planalto — LC 238/2026</a> ·
+      <a href="https://portaldalegislacao.presidencia.gov.br/ccivil_03/_ato2023-2026/2026/decreto/d13219.htm" target="_blank" rel="noopener">Decreto 13.219/2026</a>
+    </div>
+    <div class="section-header"><div class="section-title">Aparelhos</div></div>
+    <div class="card" id="aparelhos"></div>
+    <div class="section-header"><div class="section-title">Cópia dos dados</div><div class="small muted">Os dados já ficam no seu Drive. Use só se quiser um arquivo à parte.</div></div>
+    <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" data-c="exportBackup">Exportar cópia</button>
+      <button class="btn" data-c="abrirImport">Restaurar de um arquivo</button>
+      <input type="file" id="importFile" accept=".json,application/json" style="display:none">
+    </div>
+  </div>
+</div>
+<nav id="base" aria-label="Principal"></nav>
+<div id="porta" hidden></div>
+<script src="lib/chart.umd.js"></script>
+<script src="sinc.js"></script>
+<script src="celular.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
